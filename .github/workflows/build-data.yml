@@ -27,6 +27,145 @@ env:
   MANIFEST_TAG: manifest
 
 jobs:
+  maps:
+    if: inputs.maps
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      STYLE_URL: https://vectortiles.geo.admin.ch/styles/ch.swisstopo.basemap.vt/style.json
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: false
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the published manifest
+        run: |
+          curl -fsSL -o previous.json \
+            "https://github.com/${{ github.repository }}/releases/download/${MANIFEST_TAG}/manifest.json" \
+            || echo '{}' > previous.json
+
+      - name: Check whether the sources have changed
+        id: source
+        run: |
+          # The packages depend on both tilesets *and* the style, since layers the style does
+          # not draw get stripped. Any of the three moving means a rebuild.
+          python3 - > source.txt <<'PY'
+          import hashlib, json, urllib.request
+          parts = {}
+          for tileset in json.load(open("tilesets.json"))["tilesets"]:
+              request = urllib.request.Request(tileset["mbtiles"], method="HEAD")
+              with urllib.request.urlopen(request, timeout=120) as r:
+                  parts[tileset["source"]] = r.headers.get("Last-Modified", "unknown")
+          with urllib.request.urlopen("https://vectortiles.geo.admin.ch/styles/ch.swisstopo.basemap.vt/style.json", timeout=120) as r:
+              style = r.read()
+          parts["style"] = hashlib.sha256(style).hexdigest()[:16]
+          combined = hashlib.sha256(
+              json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+          print(combined)
+          print(json.dumps(parts, sort_keys=True))
+          PY
+          version=$(sed -n 1p source.txt)
+          # Kept in a file, not a step output: it is JSON, and step outputs are substituted
+          # textually into shell commands where its quotes would break the quoting.
+          sed -n 2p source.txt > source_detail.json
+          detail=$(sed -n 2p source.txt)
+          previous=$(python3 -c "import json;print(json.load(open('previous.json')).get('datasets',{}).get('maps',{}).get('source_version',''))")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "detail=$detail" >> "$GITHUB_OUTPUT"
+          echo "tag=maps-$(date -u +%Y.%m.%d)-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          echo "Sources: $detail"
+          if [ "$version" = "$previous" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Tilesets and style unchanged ($version) — skipping the 2.5 GB download."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Sources: '$previous' -> '$version'"
+          fi
+
+      - name: Build region packages
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          mkdir -p packages work
+          # One tileset at a time, deleting each intermediate as soon as it is consumed: the
+          # two sources are 2.5 GB before any of the copies stripping and splitting produce.
+          python3 -c "
+          import json
+          for t in json.load(open('tilesets.json'))['tilesets']:
+              print(t['source'], t['mbtiles'])
+          " | while read -r source url; do
+            echo "::group::$source"
+            curl -fSL --retry 3 -o work/raw.mbtiles "$url"
+            python3 tools/strip_tiles.py \
+              --src work/raw.mbtiles --out work/stripped.mbtiles \
+              --source-name "$source" --style-url "$STYLE_URL"
+            rm -f work/raw.mbtiles
+            python3 tools/split_mbtiles.py \
+              --src work/stripped.mbtiles --out packages --prefix "$source" --cache-dir .cache
+            echo "Verifying that the packages merge back to the source"
+            python3 tools/verify_merge.py \
+              --source work/stripped.mbtiles packages/"$source".*.mbtiles
+            rm -f work/stripped.mbtiles
+            echo "::endgroup::"
+          done
+          df -h .
+          ls -l packages/
+
+      - name: Publish release
+        if: steps.source.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.source.outputs.tag }}
+          name: Map tiles
+          body: |
+            swisstopo vector tiles, split into one package per region, with source layers the
+            map style does not draw removed.
+
+            Sources: `${{ steps.source.outputs.detail }}`
+
+            Derived from swisstopo vector tiles — © swisstopo, OGD:
+            https://www.swisstopo.admin.ch/ogd-conditions
+
+            Source version: `${{ steps.source.outputs.version }}`
+          make_latest: false
+          files: packages/*.mbtiles
+
+      - name: Describe for the manifest
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          mkdir -p fragments
+          python3 - > specs.txt <<'PY'
+          import json
+          regions = {r["id"]: r["label"] for r in json.load(open("regions.json"))["regions"]}
+          for tileset in json.load(open("tilesets.json"))["tilesets"]:
+              source = tileset["source"]
+              for entry in json.load(open(f"packages/{source}.split.json")):
+                  region = entry["region"]
+                  print(f"file=packages/{entry['file']},id={source}.{region},"
+                        f"label={regions[region]},layer={source},region={region}")
+          PY
+          args=()
+          while IFS= read -r spec; do args+=(--package "$spec"); done < specs.txt
+          python3 tools/manifest.py describe \
+            --dataset maps \
+            --source-version "${{ steps.source.outputs.version }}" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ steps.source.outputs.tag }}" \
+            --field-json "sources=source_detail.json" \
+            "${args[@]}" > fragments/maps.json
+          cat fragments/maps.json
+
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.changed == 'true'
+        with:
+          name: fragment-maps
+          path: fragments/
+
   addresses:
     if: inputs.addresses
     runs-on: ubuntu-latest
@@ -302,7 +441,7 @@ jobs:
           path: fragments/
 
   manifest:
-    needs: [addresses, routing]
+    needs: [maps, addresses, routing]
     # Runs whenever at least one build job did not fail, so a skipped dataset still keeps its
     # existing manifest entry rather than disappearing from the app.
     if: always() && !failure() && !cancelled()

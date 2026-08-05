@@ -60,6 +60,12 @@ def cmd_describe(args):
         if not _:
             raise SystemExit(f"field '{field}' is not key=value")
         extra[key.strip()] = value.strip()
+    for field in args.field_json:
+        key, _, path = field.partition("=")
+        if not _:
+            raise SystemExit(f"field '{field}' is not key=path")
+        with open(path.strip(), encoding="utf8") as f:
+            extra[key.strip()] = json.load(f)
     fragment = {
         args.dataset: {
             "source_version": args.source_version,
@@ -109,6 +115,9 @@ def main():
     d.add_argument("--package", action="append", default=[], required=True)
     d.add_argument("--field", action="append", default=[], metavar="KEY=VALUE",
                    help="extra dataset-level fact, e.g. builder=valhalla-3.7.0")
+    d.add_argument("--field-json", action="append", default=[], metavar="KEY=PATH",
+                   help="extra dataset-level fact read from a JSON file, for values that would "
+                        "not survive being substituted into a shell command")
     d.set_defaults(func=cmd_describe)
 
     m = sub.add_parser("merge")

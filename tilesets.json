@@ -1,0 +1,15 @@
+{
+  "comment": "swisstopo vector tilesets split into region packages. 'source' is the style source name, which is also the package filename prefix and how the app matches a package to a style source.",
+  "tilesets": [
+    {
+      "source": "base_v1.0.0",
+      "label": "Base map",
+      "mbtiles": "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/ch.swisstopo.base.vt.mbtiles"
+    },
+    {
+      "source": "relief_v1.0.0",
+      "label": "Relief",
+      "mbtiles": "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.relief.vt/v1.0.0/ch.swisstopo.relief.vt.mbtiles"
+    }
+  ]
+}

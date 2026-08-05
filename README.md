@@ -20,9 +20,30 @@ Source tilesets are the swisstopo MBTiles, which use the deduplicated `map` + `i
 
     tools/strip_tiles.py    drop source layers the style never draws (~3.7% of the base tileset)
     tools/split_mbtiles.py  cut one package per region
+    tools/verify_merge.py   assert the packages merge back to the source
 
 Because every package is cut from the same parent file, `tile_id` values agree across
-packages. Merging all eight reproduces the source byte-for-byte.
+packages. Merging all eight reproduces the source byte-for-byte, which CI asserts on every
+build.
+
+Measured per region, in MB:
+
+| region | base | relief | total |
+|---|---:|---:|---:|
+| Graubünden | 189 | 415 | 604 |
+| Région lémanique | 202 | 397 | 599 |
+| Espace Mittelland | 215 | 241 | 456 |
+| Ostschweiz | 124 | 168 | 292 |
+| Ticino | 99 | 192 | 291 |
+| Zentralschweiz | 116 | 151 | 267 |
+| Nordwestschweiz | 58 | 33 | 91 |
+| Zürich | 53 | 24 | 77 |
+
+against 956 MB + 1433 MB for the whole country. Splitting costs 1.10x for base and 1.13x for
+relief in total download across all packages — the border overlap, and nothing more.
+
+Relief is the expensive half and it is optional: it feeds 7 of the style's 88 layers and the
+app already has a toggle for it, so a base-only regional install is 53–215 MB.
 
 ### Merge contract for the app
 
