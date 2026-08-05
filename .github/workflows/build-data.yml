@@ -482,3 +482,4 @@ jobs:
           body: The package index the app reads. Updated by every data build.
           make_latest: false
           files: manifest.json
+
