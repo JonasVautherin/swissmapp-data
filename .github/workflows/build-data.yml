@@ -119,7 +119,7 @@ jobs:
 
       - name: Publish release
         if: steps.source.outputs.changed == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.source.outputs.tag }}
           name: Map tiles
@@ -215,7 +215,7 @@ jobs:
       - name: Publish release
         if: steps.source.outputs.changed == 'true'
         id: release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.source.outputs.tag }}
           name: Address pack
@@ -388,7 +388,7 @@ jobs:
 
       - name: Publish release
         if: steps.source.outputs.changed == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.source.outputs.tag }}
           name: Routing tiles
@@ -475,7 +475,7 @@ jobs:
           cat manifest.json
 
       - name: Publish manifest
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.MANIFEST_TAG }}
           name: Data manifest
