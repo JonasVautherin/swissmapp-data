@@ -1,0 +1,7 @@
+*.mbtiles
+*.osm.pbf
+*.tar
+.cache/
+packages/
+work/
+__pycache__/
