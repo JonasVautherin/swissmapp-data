@@ -1,7 +1,13 @@
 *.mbtiles
 *.osm.pbf
 *.tar
+*.pack
+*.csv
+*.csv.zip
 .cache/
 packages/
 work/
 __pycache__/
+.venv/
+venv/
+.DS_Store

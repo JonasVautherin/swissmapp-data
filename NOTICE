@@ -1,8 +1,20 @@
-Map tile packages in this repository's releases are derived from the swisstopo vector
-tilesets (ch.swisstopo.base.vt, ch.swisstopo.relief.vt).
+Packages published from this repository are derived datasets.
 
-  © swisstopo — used under the Open Government Data terms:
+Map tile packages are derived from the swisstopo vector tilesets
+(ch.swisstopo.base.vt, ch.swisstopo.relief.vt). Region boundaries are derived from
+swissBOUNDARIES3D.
+
+Address packs are derived from the Amtliches Verzeichnis der Gebäudeadressen
+(official register of building addresses).
+
+  © swisstopo (Federal Office of Topography swisstopo)
+
+  Used under the swisstopo Open Government Data terms, which permit use, modification,
+  redistribution and commercial use provided the source is cited:
   https://www.swisstopo.admin.ch/ogd-conditions
+
+  Any application or publication using these packages must display the attribution
+  "© swisstopo".
 
 Routing tile packages are derived from OpenStreetMap data.
 

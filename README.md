@@ -71,9 +71,55 @@ The app reassembles `valhalla_tiles.tar` by concatenating the region tars it has
 one's trailing zero blocks, append, terminate). Valhalla indexes the extract by scanning tar
 headers, so `index.bin` is optional.
 
+## Address pack
+
+`addresses.pack` is a spatially-indexed database of every official Swiss building address,
+used for fully-offline reverse geocoding and address search. Source is swisstopo's *Amtliches
+Verzeichnis der Gebäudeadressen*. See `tools/addresses/FORMAT.md` for the binary layout.
+
+```sh
+curl -O https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_ch/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip
+python3 tools/addresses/build_pack.py amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip addresses.pack
+python3 tools/addresses/read_pack.py addresses.pack   # sanity-check a few points
+```
+
+## Manifest
+
+`.github/workflows/build-data.yml` runs on manual dispatch with one checkbox per dataset.
+Each dataset gets its own dated release; the manifest is republished under the fixed tag
+`manifest`, so the app has one URL that never moves:
+
+```
+https://github.com/<owner>/swissmapp-data/releases/download/manifest/manifest.json
+```
+
+Build jobs emit a fragment describing only their own dataset, and the manifest job overlays
+those onto the previously published manifest. A dispatch that builds one dataset therefore
+leaves the others' entries intact — without that, `releases/latest/download` would start
+404ing for anything not rebuilt in the most recent run.
+
+Each dataset records the upstream `source_version` it was built from (swisstopo's
+`Last-Modified`, the OSM extract date). That is the app's staleness signal, and the build
+jobs gate on it too: if upstream has not changed, the job skips before downloading anything.
+Do not use the asset hash for this — it also moves when the runner's SQLite version or the
+canton polygons change.
+
+```json
+{
+  "schema": 1,
+  "generated": "2026-08-06T...Z",
+  "datasets": {
+    "maps":      { "source_version": "...", "built": "...", "packages": [ ... ] },
+    "routing":   { "source_version": "...", "built": "...", "packages": [ ... ] },
+    "addresses": { "source_version": "...", "built": "...", "packages": [ ... ] }
+  }
+}
+```
+
 ## Licensing
 
 - Map tiles derived from swisstopo vector tiles — © swisstopo, OGD terms.
+- Address pack derived from the swisstopo building-address register — © swisstopo, OGD terms.
 - Routing tiles derived from OpenStreetMap — © OpenStreetMap contributors, ODbL.
 
-See `NOTICE`.
+Any app using these packages must display the attribution "© swisstopo". See `NOTICE`.

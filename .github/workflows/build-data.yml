@@ -1,0 +1,155 @@
+name: Build data packages
+
+# Manual only: GitHub disables scheduled workflows after 60 days of repository inactivity,
+# which is precisely the failure mode a rarely-touched data repo would hit.
+on:
+  workflow_dispatch:
+    inputs:
+      maps:
+        description: Map region packages (swisstopo vector tiles)
+        type: boolean
+        default: true
+      routing:
+        description: Routing region packages (Valhalla / OpenStreetMap)
+        type: boolean
+        default: true
+      addresses:
+        description: Address pack (swisstopo building addresses)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-data
+  cancel-in-progress: false
+
+env:
+  # The manifest lives in its own fixed-tag release, so the app has one URL that never moves
+  # while the assets themselves sit in dated, immutable per-dataset releases.
+  MANIFEST_TAG: manifest
+
+jobs:
+  addresses:
+    if: inputs.addresses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the published manifest
+        run: |
+          curl -fsSL -o previous.json \
+            "https://github.com/${{ github.repository }}/releases/download/${MANIFEST_TAG}/manifest.json" \
+            || echo '{}' > previous.json
+
+      - name: Check whether the source has changed
+        id: source
+        env:
+          CSV_URL: https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_ch/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip
+        run: |
+          # Gate on the upstream file's version, not on our own output: it skips a 146 MB
+          # download when nothing changed, and it is the same value the app compares against.
+          version=$(curl -fsSLI "$CSV_URL" | grep -i '^last-modified:' \
+            | sed 's/^[Ll]ast-[Mm]odified:[[:space:]]*//' | tr -d '\r')
+          [ -n "$version" ] || version="unknown-$(date -u +%Y.%m.%d)"
+          previous=$(python3 -c "import json;print(json.load(open('previous.json')).get('datasets',{}).get('addresses',{}).get('source_version',''))")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "url=$CSV_URL" >> "$GITHUB_OUTPUT"
+          # Dated for scanning the releases page, run_id so a re-run never mutates a release
+          # someone may already have downloaded.
+          echo "tag=addresses-$(date -u +%Y.%m.%d)-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          if [ "$version" = "$previous" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Address source unchanged ($version) — skipping."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Address source: '$previous' -> '$version'"
+          fi
+
+      - name: Build the pack
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          curl -fSL --retry 3 -o addresses.csv.zip "${{ steps.source.outputs.url }}"
+          python3 tools/addresses/build_pack.py addresses.csv.zip addresses.pack
+          ls -l addresses.pack
+
+      - name: Publish release
+        if: steps.source.outputs.changed == 'true'
+        id: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.source.outputs.tag }}
+          name: Address pack
+          body: |
+            Offline reverse-geocoding address pack.
+            Derived from the swisstopo *Amtliches Verzeichnis der Gebäudeadressen*
+            (© swisstopo, OGD: https://www.swisstopo.admin.ch/ogd-conditions).
+
+            Source version: `${{ steps.source.outputs.version }}`
+          make_latest: false
+          files: addresses.pack
+
+      - name: Describe for the manifest
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          mkdir -p fragments
+          python3 tools/manifest.py describe \
+            --dataset addresses \
+            --source-version "${{ steps.source.outputs.version }}" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ steps.source.outputs.tag }}" \
+            --package "file=addresses.pack,id=addresses,label=Addresses" \
+            > fragments/addresses.json
+          cat fragments/addresses.json
+
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.changed == 'true'
+        with:
+          name: fragment-addresses
+          path: fragments/
+
+  manifest:
+    needs: [addresses]
+    # Runs whenever at least one build job did not fail, so a skipped dataset still keeps its
+    # existing manifest entry rather than disappearing from the app.
+    if: always() && !failure() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the published manifest
+        run: |
+          curl -fsSL -o previous.json \
+            "https://github.com/${{ github.repository }}/releases/download/${MANIFEST_TAG}/manifest.json" \
+            || echo '{}' > previous.json
+
+      # Nothing to download when every dataset was skipped or unchanged; the merge then just
+      # republishes the previous manifest.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: fragments
+          pattern: fragment-*
+          merge-multiple: true
+
+      - name: Merge
+        run: |
+          mkdir -p fragments
+          python3 tools/manifest.py merge \
+            --previous previous.json --fragments fragments --out manifest.json
+          cat manifest.json
+
+      - name: Publish manifest
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.MANIFEST_TAG }}
+          name: Data manifest
+          body: The package index the app reads. Updated by every data build.
+          make_latest: false
+          files: manifest.json
