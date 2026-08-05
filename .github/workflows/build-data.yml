@@ -1,7 +1,5 @@
 name: Build data packages
 
-# Manual only: GitHub disables scheduled workflows after 60 days of repository inactivity,
-# which is precisely the failure mode a rarely-touched data repo would hit.
 on:
   workflow_dispatch:
     inputs:
@@ -26,8 +24,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The manifest lives in its own fixed-tag release, so the app has one URL that never moves
-  # while the assets themselves sit in dated, immutable per-dataset releases.
   MANIFEST_TAG: manifest
 
 jobs:
@@ -111,8 +107,202 @@ jobs:
           name: fragment-addresses
           path: fragments/
 
+  routing:
+    if: inputs.routing
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      # Pinned to the Valhalla the app links (valhalla-android vendors 3.7.0): tile format is
+      # tied to the library version, so builder and runtime must agree. Note that Docker Hub's
+      # valhalla/valhalla:run-latest is a 2023 build — the project publishes to GHCR now.
+      VALHALLA_IMAGE: ghcr.io/valhalla/valhalla:3.7.0
+      PBF_URL: https://download.geofabrik.de/europe/switzerland-latest.osm.pbf
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: false
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read the published manifest
+        run: |
+          curl -fsSL -o previous.json \
+            "https://github.com/${{ github.repository }}/releases/download/${MANIFEST_TAG}/manifest.json" \
+            || echo '{}' > previous.json
+
+      - name: Check whether the source has changed
+        id: source
+        run: |
+          version=$(curl -fsSLI "$PBF_URL" | grep -i '^last-modified:' \
+            | sed 's/^[Ll]ast-[Mm]odified:[[:space:]]*//' | tr -d '\r' | tail -1)
+          [ -n "$version" ] || version="unknown-$(date -u +%Y.%m.%d)"
+          previous=$(python3 -c "import json;print(json.load(open('previous.json')).get('datasets',{}).get('routing',{}).get('source_version',''))")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=routing-$(date -u +%Y.%m.%d)-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          # OpenStreetMap changes daily, so this rarely skips — but it costs nothing and stops
+          # a same-day re-dispatch from republishing identical data.
+          if [ "$version" = "$previous" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "OSM extract unchanged ($version) — skipping."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "OSM extract: '$previous' -> '$version'"
+          fi
+
+      - name: Download the OSM extract
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          mkdir -p work
+          curl -fSL --retry 3 -o work/switzerland-latest.osm.pbf "$PBF_URL"
+          ls -l work/
+
+      - name: Configure Valhalla
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_config \
+              --mjolnir-tile-dir /data/valhalla_tiles \
+              --mjolnir-tile-extract /data/valhalla_tiles.tar \
+              --mjolnir-admin /data/valhalla_tiles/admins.sqlite \
+              --mjolnir-timezone /data/valhalla_tiles/timezones.sqlite \
+            > work/valhalla.json
+          mkdir -p work/valhalla_tiles work/elevation
+          # Patched in rather than passed as a flag: valhalla_build_config derives its options
+          # from the config schema and they drift between releases, and a failure here would
+          # stop the build before the fault-tolerant elevation step gets a chance to run.
+          python3 - <<'PY'
+          import json
+          config = json.load(open("work/valhalla.json"))
+          config.setdefault("additional_data", {})["elevation"] = "/data/elevation"
+          json.dump(config, open("work/valhalla.json", "w"), indent=2)
+          print("elevation path:", config["additional_data"]["elevation"])
+          PY
+
+      - name: Build admin and timezone databases
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          # Both are consumed at tile-build time (country overrides, time zones) and shipped
+          # alongside the tiles, since valhalla_build_extract packs only .gph tiles.
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_admins --config /data/valhalla.json /data/switzerland-latest.osm.pbf
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            bash -c "valhalla_build_timezones > /data/valhalla_tiles/timezones.sqlite"
+          ls -l work/valhalla_tiles/
+
+      - name: Build elevation tiles
+        if: steps.source.outputs.changed == 'true'
+        id: elevation
+        continue-on-error: true
+        run: |
+          # Grades are baked into the road tiles at build time, so this must run before
+          # valhalla_build_tiles. Without it, bicycle and pedestrian costing treats a 12%
+          # alpine climb as flat — which matters rather a lot in Switzerland.
+          # Flags have moved between Valhalla releases; the help output is logged so a failure
+          # here is a one-line fix rather than a mystery.
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_elevation --help || true
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_elevation --config /data/valhalla.json \
+              --bounding-box 45.7,5.8,47.9,10.6 --outdir /data/elevation
+          du -sh work/elevation
+
+      - name: Report elevation status
+        if: steps.source.outputs.changed == 'true'
+        id: elevation_status
+        run: |
+          if [ "${{ steps.elevation.outcome }}" = "success" ] && [ -n "$(ls -A work/elevation 2>/dev/null)" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Elevation data was not built — bicycle and pedestrian routing will ignore gradient. Check the valhalla_build_elevation help output above and fix its flags."
+          fi
+
+      - name: Build tiles
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_tiles -c /data/valhalla.json /data/switzerland-latest.osm.pbf
+          docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
+            valhalla_build_extract -c /data/valhalla.json -v
+          ls -l work/valhalla_tiles.tar
+
+      - name: Partition into region packages
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          python3 tools/partition_valhalla.py \
+            --tar work/valhalla_tiles.tar --out packages --cache-dir .cache
+          cp work/valhalla_tiles/admins.sqlite work/valhalla_tiles/timezones.sqlite packages/
+          ls -l packages/
+
+      - name: Verify the packages reassemble to the original extract
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          # The app rebuilds the extract by concatenating packages; if that does not reproduce
+          # the build exactly, routing breaks in ways no unit test would catch.
+          python3 tools/tarcat.py --out /tmp/rebuilt.tar \
+            --verify work/valhalla_tiles.tar packages/valhalla.*.tar
+
+      - name: Publish release
+        if: steps.source.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.source.outputs.tag }}
+          name: Routing tiles
+          body: |
+            Valhalla routing tiles, split into an always-installed base (hierarchy levels 0
+            and 1) plus one package per region (level 2).
+
+            Built with `${{ env.VALHALLA_IMAGE }}` from the Geofabrik Switzerland extract.
+            Elevation-aware costing: `${{ steps.elevation_status.outputs.available }}`.
+
+            Derived from OpenStreetMap — © OpenStreetMap contributors, ODbL.
+
+            Source version: `${{ steps.source.outputs.version }}`
+          make_latest: false
+          files: |
+            packages/valhalla.*.tar
+            packages/admins.sqlite
+            packages/timezones.sqlite
+
+      - name: Describe for the manifest
+        if: steps.source.outputs.changed == 'true'
+        run: |
+          mkdir -p fragments
+          base_url="https://github.com/${{ github.repository }}/releases/download/${{ steps.source.outputs.tag }}"
+          python3 - > specs.txt <<'PY'
+          import json
+          for e in json.load(open("packages/valhalla.split.json")):
+              kind = "base" if e["region"] == "base" else "region"
+              print(f"file=packages/{e['file']},id=routing.{e['region']},"
+                    f"label={e['label']},kind={kind},region={e['region']}")
+          PY
+          args=()
+          # One complete spec per line, so labels containing spaces survive.
+          while IFS= read -r spec; do args+=(--package "$spec"); done < specs.txt
+          args+=(--package "file=packages/admins.sqlite,id=routing.admins,label=Admin database,kind=base")
+          args+=(--package "file=packages/timezones.sqlite,id=routing.timezones,label=Timezone database,kind=base")
+          python3 tools/manifest.py describe \
+            --dataset routing \
+            --source-version "${{ steps.source.outputs.version }}" \
+            --base-url "$base_url" \
+            --field "builder=${{ env.VALHALLA_IMAGE }}" \
+            --field "elevation=${{ steps.elevation_status.outputs.available }}" \
+            "${args[@]}" > fragments/routing.json
+          cat fragments/routing.json
+
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.changed == 'true'
+        with:
+          name: fragment-routing
+          path: fragments/
+
   manifest:
-    needs: [addresses]
+    needs: [addresses, routing]
     # Runs whenever at least one build job did not fail, so a skipped dataset still keeps its
     # existing manifest entry rather than disappearing from the app.
     if: always() && !failure() && !cancelled()

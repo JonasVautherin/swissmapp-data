@@ -103,12 +103,15 @@ class RegionIndex:
                     (region["id"], rings, box, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
                 )
 
-    def region_of(self, lon, lat):
+    def region_of(self, lon, lat, strict=False):
+        """The region containing this point. Outside Switzerland: the nearest region, or None
+        when `strict` — callers sampling an area want to ignore points beyond the border rather
+        than attribute them to whichever region happens to be closest."""
         for region_id, rings, (x0, y0, x1, y1), _ in self.shapes:
             if x0 <= lon <= x1 and y0 <= lat <= y1:
                 if any(_in_ring(lon, lat, ring) for ring in rings):
                     return region_id
-        return self._nearest(lon, lat)
+        return None if strict else self._nearest(lon, lat)
 
     def _nearest(self, lon, lat):
         best, best_d = None, float("inf")

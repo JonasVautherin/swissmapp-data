@@ -54,11 +54,18 @@ def parse_package(spec, base_url):
 
 
 def cmd_describe(args):
+    extra = {}
+    for field in args.field:
+        key, _, value = field.partition("=")
+        if not _:
+            raise SystemExit(f"field '{field}' is not key=value")
+        extra[key.strip()] = value.strip()
     fragment = {
         args.dataset: {
             "source_version": args.source_version,
             "built": datetime.datetime.now(datetime.timezone.utc)
                 .strftime("%Y-%m-%dT%H:%M:%SZ"),
+            **extra,
             "packages": [parse_package(p, args.base_url) for p in args.package],
         }
     }
@@ -100,6 +107,8 @@ def main():
                    help="upstream version this build came from; the app's staleness signal")
     d.add_argument("--base-url", required=True, help="release download base URL")
     d.add_argument("--package", action="append", default=[], required=True)
+    d.add_argument("--field", action="append", default=[], metavar="KEY=VALUE",
+                   help="extra dataset-level fact, e.g. builder=valhalla-3.7.0")
     d.set_defaults(func=cmd_describe)
 
     m = sub.add_parser("merge")

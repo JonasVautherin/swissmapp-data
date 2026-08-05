@@ -63,13 +63,20 @@ Valhalla's tile hierarchy splits cleanly by size:
 | 1 (arterial) | 1° | 13 | 47 MB |
 | 2 (local) | 0.25° | 118 | 528 MB |
 
-Levels 0 and 1 ship in a always-installed base package; level 2 is partitioned per region.
-Routing through a region you have not downloaded degrades to the motorway/arterial network
-rather than failing, because the upper levels are always present.
+Levels 0 and 1 ship in an always-installed base package (65 MB, alongside `admins.sqlite` and
+`timezones.sqlite`, which `valhalla_build_extract` does not pack); level 2 is partitioned per
+region. Routing through a region you have not downloaded degrades to the motorway/arterial
+network rather than failing, because the upper levels are always present.
 
-The app reassembles `valhalla_tiles.tar` by concatenating the region tars it has (strip each
-one's trailing zero blocks, append, terminate). Valhalla indexes the extract by scanning tar
-headers, so `index.bin` is optional.
+    tools/partition_valhalla.py  cut the extract into base + region packages
+    tools/tarcat.py              reassemble packages; reference for the app's Kotlin version
+
+The app reassembles `valhalla_tiles.tar` by concatenating the packages it has: for each one,
+walk its tar headers to find where the last member ends, append that prefix, then terminate
+with two 512-byte zero blocks. Valhalla indexes an extract by scanning tar headers, so member
+order is free and `index.bin` is not needed. Overlapping tiles are skipped on the second sight
+of a name. `tools/tarcat.py` is the reference implementation, and CI asserts that concatenating
+every package reproduces the build byte-for-byte.
 
 ## Address pack
 
