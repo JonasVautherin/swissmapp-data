@@ -1,0 +1,13 @@
+Map tile packages in this repository's releases are derived from the swisstopo vector
+tilesets (ch.swisstopo.base.vt, ch.swisstopo.relief.vt).
+
+  © swisstopo — used under the Open Government Data terms:
+  https://www.swisstopo.admin.ch/ogd-conditions
+
+Routing tile packages are derived from OpenStreetMap data.
+
+  © OpenStreetMap contributors, available under the Open Database License (ODbL):
+  https://www.openstreetmap.org/copyright
+
+The packages are modified derivatives: tiles are re-cut by region, and map tiles have
+source layers the map style does not draw removed.

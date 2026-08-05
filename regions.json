@@ -1,0 +1,13 @@
+{
+  "comment": "Offline download regions. The BFS Grossregionen, with Graubuenden split out of Ostschweiz because it carries a disproportionate share of the relief data. Canton codes are swissBOUNDARIES3D 'ak' values.",
+  "regions": [
+    { "id": "leman",       "label": "Région lémanique",  "cantons": ["GE", "VD", "VS"] },
+    { "id": "mittelland",  "label": "Espace Mittelland", "cantons": ["BE", "FR", "SO", "NE", "JU"] },
+    { "id": "nordwest",    "label": "Nordwestschweiz",   "cantons": ["BS", "BL", "AG"] },
+    { "id": "zurich",      "label": "Zürich",            "cantons": ["ZH"] },
+    { "id": "zentral",     "label": "Zentralschweiz",    "cantons": ["LU", "UR", "SZ", "OW", "NW", "ZG"] },
+    { "id": "ost",         "label": "Ostschweiz",        "cantons": ["GL", "SH", "AR", "AI", "SG", "TG"] },
+    { "id": "graubuenden", "label": "Graubünden",        "cantons": ["GR"] },
+    { "id": "ticino",      "label": "Ticino",            "cantons": ["TI"] }
+  ]
+}
