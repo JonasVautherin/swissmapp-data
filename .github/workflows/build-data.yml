@@ -160,7 +160,7 @@ jobs:
             "${args[@]}" > fragments/maps.json
           cat fragments/maps.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.source.outputs.changed == 'true'
         with:
           name: fragment-maps
@@ -240,7 +240,7 @@ jobs:
             > fragments/addresses.json
           cat fragments/addresses.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.source.outputs.changed == 'true'
         with:
           name: fragment-addresses
@@ -434,7 +434,7 @@ jobs:
             "${args[@]}" > fragments/routing.json
           cat fragments/routing.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.source.outputs.changed == 'true'
         with:
           name: fragment-routing
