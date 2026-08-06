@@ -460,7 +460,7 @@ jobs:
 
       # Nothing to download when every dataset was skipped or unchanged; the merge then just
       # republishes the previous manifest.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           path: fragments
