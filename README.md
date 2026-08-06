@@ -84,8 +84,7 @@ Valhalla's tile hierarchy splits cleanly by size:
 | 1 (arterial) | 1° | 13 | 47 MB |
 | 2 (local) | 0.25° | 118 | 528 MB |
 
-Levels 0 and 1 ship in an always-installed base package (65 MB, alongside `admins.sqlite` and
-`timezones.sqlite`, which `valhalla_build_extract` does not pack); level 2 is partitioned per
+Levels 0 and 1 ship in an always-installed base package (68 MB); level 2 is partitioned per
 region. Routing through a region you have not downloaded degrades to the motorway/arterial
 network rather than failing, because the upper levels are always present.
 

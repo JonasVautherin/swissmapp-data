@@ -66,6 +66,11 @@ def cmd_describe(args):
             raise SystemExit(f"field '{field}' is not key=path")
         with open(path.strip(), encoding="utf8") as f:
             extra[key.strip()] = json.load(f)
+    for field in args.field_bool:
+        key, _, value = field.partition("=")
+        if value.strip() not in ("true", "false"):
+            raise SystemExit(f"field '{field}' is not key=true|false")
+        extra[key.strip()] = value.strip() == "true"
     fragment = {
         args.dataset: {
             "source_version": args.source_version,
@@ -118,6 +123,8 @@ def main():
     d.add_argument("--field-json", action="append", default=[], metavar="KEY=PATH",
                    help="extra dataset-level fact read from a JSON file, for values that would "
                         "not survive being substituted into a shell command")
+    d.add_argument("--field-bool", action="append", default=[], metavar="KEY=true|false",
+                   help="extra dataset-level fact emitted as a JSON boolean rather than a string")
     d.set_defaults(func=cmd_describe)
 
     m = sub.add_parser("merge")

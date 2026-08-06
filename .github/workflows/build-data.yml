@@ -325,8 +325,6 @@ jobs:
       - name: Build admin and timezone databases
         if: steps.source.outputs.changed == 'true'
         run: |
-          # Both are consumed at tile-build time (country overrides, time zones) and shipped
-          # alongside the tiles, since valhalla_build_extract packs only .gph tiles.
           docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
             valhalla_build_admins --config /data/valhalla.json /data/switzerland-latest.osm.pbf
           docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
@@ -375,7 +373,6 @@ jobs:
         run: |
           python3 tools/partition_valhalla.py \
             --tar work/valhalla_tiles.tar --out packages --cache-dir .cache
-          cp work/valhalla_tiles/admins.sqlite work/valhalla_tiles/timezones.sqlite packages/
           ls -l packages/
 
       - name: Verify the packages reassemble to the original extract
@@ -405,8 +402,6 @@ jobs:
           make_latest: false
           files: |
             packages/valhalla.*.tar
-            packages/admins.sqlite
-            packages/timezones.sqlite
 
       - name: Describe for the manifest
         if: steps.source.outputs.changed == 'true'
@@ -423,14 +418,12 @@ jobs:
           args=()
           # One complete spec per line, so labels containing spaces survive.
           while IFS= read -r spec; do args+=(--package "$spec"); done < specs.txt
-          args+=(--package "file=packages/admins.sqlite,id=routing.admins,label=Admin database,kind=base")
-          args+=(--package "file=packages/timezones.sqlite,id=routing.timezones,label=Timezone database,kind=base")
           python3 tools/manifest.py describe \
             --dataset routing \
             --source-version "${{ steps.source.outputs.version }}" \
             --base-url "$base_url" \
             --field "builder=${{ env.VALHALLA_IMAGE }}" \
-            --field "elevation=${{ steps.elevation_status.outputs.available }}" \
+            --field-bool "elevation=${{ steps.elevation_status.outputs.available }}" \
             "${args[@]}" > fragments/routing.json
           cat fragments/routing.json
 
