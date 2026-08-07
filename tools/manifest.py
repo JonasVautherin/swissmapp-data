@@ -86,12 +86,21 @@ def cmd_describe(args):
 
 def cmd_merge(args):
     manifest = {"schema": SCHEMA, "datasets": {}}
+    previous = {}
     if args.previous and os.path.exists(args.previous):
         try:
             previous = json.load(open(args.previous, encoding="utf8"))
             manifest["datasets"] = previous.get("datasets", {})
         except (json.JSONDecodeError, OSError) as e:
             print(f"warning: ignoring unreadable previous manifest ({e})", file=sys.stderr)
+
+    # Region outlines sit outside `datasets` because they are the shared vocabulary the datasets
+    # key by, not a dataset of their own. Carried over when this run did not recompute them, so a
+    # merge that only republishes the previous manifest does not drop them.
+    if args.regions:
+        manifest["regions"] = json.load(open(args.regions, encoding="utf8"))
+    elif "regions" in previous:
+        manifest["regions"] = previous["regions"]
 
     for path in sorted(glob.glob(os.path.join(args.fragments, "**/*.json"), recursive=True)):
         fragment = json.load(open(path, encoding="utf8"))
@@ -103,9 +112,23 @@ def cmd_merge(args):
     manifest["generated"] = datetime.datetime.now(datetime.timezone.utc) \
         .strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(args.out, "w", encoding="utf8") as f:
-        json.dump(manifest, f, indent=2, ensure_ascii=False)
+        f.write(_dump(manifest))
         f.write("\n")
     print(f"wrote {args.out} with datasets: {sorted(manifest['datasets'])}", file=sys.stderr)
+
+
+def _dump(manifest):
+    """Indented, except for the region rings — indenting those triples the file for nothing."""
+    rings = {}
+    for region in manifest.get("regions", []):
+        token = f"__rings_{len(rings)}__"
+        rings[token] = json.dumps(region["rings"], separators=(",", ":"))
+        region = dict(region, rings=token)
+        manifest["regions"][len(rings) - 1] = region
+    text = json.dumps(manifest, indent=2, ensure_ascii=False)
+    for token, compact in rings.items():
+        text = text.replace(f'"{token}"', compact)
+    return text
 
 
 def main():
@@ -130,6 +153,7 @@ def main():
     m = sub.add_parser("merge")
     m.add_argument("--previous")
     m.add_argument("--fragments", required=True)
+    m.add_argument("--regions", help="region outlines from regions.py, published as-is")
     m.add_argument("--out", required=True)
     m.set_defaults(func=cmd_merge)
 

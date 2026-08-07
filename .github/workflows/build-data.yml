@@ -460,12 +460,25 @@ jobs:
           pattern: fragment-*
           merge-multiple: true
 
+      # Best-effort: geo.admin being down should not cost us a manifest, since the merge carries
+      # the previously published outlines over when this step produces nothing.
+      - name: Region outlines
+        id: outlines
+        continue-on-error: true
+        run: python3 tools/regions.py --regions regions.json --cache-dir .cache --out regions-out.json
+
       - name: Merge
         run: |
           mkdir -p fragments
+          regions=()
+          [ -s regions-out.json ] && regions=(--regions regions-out.json)
           python3 tools/manifest.py merge \
-            --previous previous.json --fragments fragments --out manifest.json
-          cat manifest.json
+            --previous previous.json --fragments fragments --out manifest.json "${regions[@]}"
+          python3 -c "
+          import json
+          m = json.load(open('manifest.json'))
+          m['regions'] = f\"<{len(m.get('regions', []))} outlines>\"
+          print(json.dumps(m, indent=2, ensure_ascii=False))"
 
       - name: Publish manifest
         uses: softprops/action-gh-release@v3

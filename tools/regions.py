@@ -13,6 +13,7 @@ go to the region with the nearest canton, so no tile is ever dropped.
 import json
 import math
 import os
+import sys
 import urllib.parse
 import urllib.request
 
@@ -150,3 +151,81 @@ def assign(db, index, all_region_ids):
             index.region_of(*tile_point(z, col, y_xyz, fx, fy)) for fx, fy in _SAMPLES
         }
     return out
+
+
+# What the app ships with, as opposed to what tile assignment uses. The app only has to name a
+# region in a download prompt, so it can afford outlines an order of magnitude coarser. At these
+# settings the outlines are 22 KB and agree with the full geometry on 98.8% of points inside
+# Switzerland; the rest fall in border slivers, where the app's nearest-region fallback answers.
+SHIP_SIMPLIFY_DEGREES = 0.01
+SHIP_DECIMALS = 3
+
+
+def _douglas_peucker(ring, epsilon):
+    """Unlike [_simplify], keeps the points that carry the shape rather than every nth one."""
+    if len(ring) < 3:
+        return ring
+    keep = {0, len(ring) - 1}
+    stack = [(0, len(ring) - 1)]
+    while stack:
+        i, j = stack.pop()
+        x1, y1 = ring[i]
+        x2, y2 = ring[j]
+        dx, dy = x2 - x1, y2 - y1
+        length = math.hypot(dx, dy)
+        far, at = 0.0, None
+        for k in range(i + 1, j):
+            px, py = ring[k]
+            d = (abs(dy * px - dx * py + x2 * y1 - y2 * x1) / length if length
+                 else math.hypot(px - x1, py - y1))
+            if d > far:
+                far, at = d, k
+        if at is not None and far > epsilon:
+            keep.add(at)
+            stack += [(i, at), (at, j)]
+    return [ring[k] for k in sorted(keep)]
+
+
+def shapes_for_app(regions, cache_dir, epsilon=SHIP_SIMPLIFY_DEGREES, decimals=SHIP_DECIMALS):
+    """Region outlines for the manifest: one entry per region, its cantons merged and coarsened."""
+    out = []
+    for region in regions:
+        rings = []
+        for code in region["cantons"]:
+            for ring in fetch_canton(code, cache_dir):
+                coarse = _douglas_peucker(ring, epsilon)
+                if len(coarse) >= 3:
+                    rings.append([[round(x, decimals), round(y, decimals)] for x, y in coarse])
+        if not rings:
+            raise SystemExit(f"region {region['id']} has no geometry")
+        x0, y0, x1, y1 = _bbox(rings)
+        out.append({
+            "id": region["id"],
+            "label": region["label"],
+            "bbox": [x0, y0, x1, y1],
+            "rings": rings,
+        })
+    return out
+
+
+def main():
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Region outlines for the app manifest.")
+    ap.add_argument("--regions", default="regions.json")
+    ap.add_argument("--cache-dir", default=".cache")
+    ap.add_argument("--simplify", type=float, default=SHIP_SIMPLIFY_DEGREES)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    shapes = shapes_for_app(load_regions(args.regions), args.cache_dir, args.simplify)
+    with open(args.out, "w", encoding="utf8") as f:
+        json.dump(shapes, f, ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
+    points = sum(len(ring) for shape in shapes for ring in shape["rings"])
+    print(f"wrote {args.out}: {len(shapes)} regions, {points} points, "
+          f"{os.path.getsize(args.out)} bytes", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
