@@ -345,7 +345,7 @@ jobs:
             valhalla_build_elevation --help || true
           docker run --rm -v "$PWD/work:/data" "$VALHALLA_IMAGE" \
             valhalla_build_elevation --config /data/valhalla.json \
-              --bounding-box 45.7,5.8,47.9,10.6 --outdir /data/elevation
+              --from-bbox 45.7,5.8,47.9,10.6 --outdir /data/elevation
           du -sh work/elevation
 
       - name: Report elevation status
