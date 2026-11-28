@@ -1,6 +1,6 @@
-# swissmapp-data
+# swissnav-data
 
-Builds offline data packages for Swissmapp.
+Builds offline data packages for Swissnav.
 
 ## Regions
 
@@ -117,7 +117,7 @@ Each dataset gets its own dated release; the manifest is republished under the f
 `manifest`, so the app has one URL that never moves:
 
 ```
-https://github.com/<owner>/swissmapp-data/releases/download/manifest/manifest.json
+https://github.com/<owner>/swissnav-data/releases/download/manifest/manifest.json
 ```
 
 Build jobs emit a fragment describing only their own dataset, and the manifest job overlays

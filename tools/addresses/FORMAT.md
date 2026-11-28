@@ -1,6 +1,6 @@
 # Address pack format (`SADB`, v2)
 
-A compact snapshot of the swisstopo official building-address register, used by swissmapp for
+A compact snapshot of the swisstopo official building-address register, used by swissnav for
 on-device **reverse** geocoding (coordinate → nearest address) and **forward** geocoding (fuzzy text
 → addresses). All integers are **little-endian**. Coordinates are **LV95 (EPSG:2056)** in metres.
 
